@@ -1,0 +1,60 @@
+{
+  "name": "RoastMyPitch - Referral Email Sequence",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "referral-signup",
+        "responseMode": "onReceived"
+      },
+      "name": "Webhook - New Signup",
+      "type": "n8n-nodes-base.webhook",
+      "position": [0, 0]
+    },
+    {
+      "parameters": {
+        "functionCode": "const { email, name, referralCode } = $json.body;\n\n// Email 1: Welcome (immediate)\n// Email 2: How to get your first roast (1 hour)\n// Email 3: Refer a friend for +1 credit (24 hours)\n// Email 4: Your roasts are waiting (48 hours)\n// Email 5: Last chance - credits expire in 7 days (120 hours)\n\nreturn [{\n  json: {\n    email,\n    name,\n    referralCode,\n    sequence: [\n      { delay: 0, template: 'welcome', subject: '🔥 Welcome to RoastMyPitch! Here are your 2 free credits' },\n      { delay: 3600000, template: 'first-roast', subject: 'Ready for your first roast? Here\\'s how' },\n      { delay: 86400000, template: 'refer-friend', subject: 'Want +1 free credit? Share your referral link' },\n      { delay: 172800000, template: 'roasts-waiting', subject: 'Your roasts are getting cold 🔥' },\n      { delay: 432000000, template: 'last-chance', subject: '⏰ Your credits expire in 48 hours' }\n    ]\n  }\n}];"
+      },
+      "name": "Build Sequence",
+      "type": "n8n-nodes-base.function",
+      "position": [200, 0]
+    },
+    {
+      "parameters": {
+        "functionCode": "const { email, name, referralCode, sequence } = $json;\n\n// For each email in sequence, create a delayed send job\nconst results = sequence.map((s, i) => ({\n  json: {\n    to: email,\n    name,\n    referralCode,\n    subject: s.subject,\n    template: s.template,\n    sendAt: new Date(Date.now() + s.delay).toISOString()\n  }\n}));\n\nreturn results;"
+      },
+      "name": "Split Emails",
+      "type": "n8n-nodes-base.function",
+      "position": [400, 0]
+    },
+    {
+      "parameters": {
+        "batchSize": 1,
+        "options": {}
+      },
+      "name": "Wait Between Sends",
+      "type": "n8n-nodes-base.splitInBatches",
+      "position": [600, 0]
+    },
+    {
+      "parameters": {
+        "fromEmail": "roast@roastmypitch.ai",
+        "toEmail": "={{ $json.to }}",
+        "subject": "={{ $json.subject }}",
+        "html": "=<div style='font-family: Inter, sans-serif; max-width: 600px; margin: 0 auto; background: #0a0a0a; color: #ffffff; padding: 40px;'><div style='text-align: center; margin-bottom: 30px;'><span style='font-size: 48px;'>💀🔥</span></div><h1 style='color: #ff6b35; text-align: center;'>{{ $json.subject }}</h1><p style='color: #888; text-align: center;'>Hi {{ $json.name }},</p><div style='background: #1a1a1a; border: 1px solid #2a2a2a; border-radius: 12px; padding: 30px; margin: 20px 0;'><p style='color: #ccc; line-height: 1.6;'>{{ $json.template === 'welcome' ? 'You have 2 free roast credits waiting. Paste your pitch, landing page, or resume and get brutally honest AI feedback in 30 seconds.' : $json.template === 'refer-friend' ? 'Share your referral link: https://roastmypitch.ai?ref=' + $json.referralCode + ' — You both get +1 credit!' : $json.template === 'last-chance' ? 'Your free credits expire soon. Use them before they\\'re gone!' : 'Your roasts are ready and waiting. Don\\'t leave them hanging.' }}</p></div><div style='text-align: center; margin-top: 30px;'><a href='https://roastmypitch.ai' style='background: #ff6b35; color: white; padding: 14px 32px; border-radius: 8px; text-decoration: none; font-weight: bold;'>Get Roasted →</a></div><p style='color: #555; text-align: center; font-size: 12px; margin-top: 30px;'>RoastMyPitch.ai — Brutally Honest AI Feedback</p></div>"
+      },
+      "name": "Send Email",
+      "type": "n8n-nodes-base.emailSend",
+      "position": [800, 0],
+      "credentials": {
+        "smtp": { "id": "smtp_cred", "name": "SMTP" }
+      }
+    }
+  ],
+  "connections": {
+    "Webhook - New Signup": { "main": [[{ "node": "Build Sequence", "type": "main", "index": 0 }]] },
+    "Build Sequence": { "main": [[{ "node": "Split Emails", "type": "main", "index": 0 }]] },
+    "Split Emails": { "main": [[{ "node": "Wait Between Sends", "type": "main", "index": 0 }]] },
+    "Wait Between Sends": { "main": [[{ "node": "Send Email", "type": "main", "index": 0 }]] }
+  }
+}

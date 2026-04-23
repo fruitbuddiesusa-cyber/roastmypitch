@@ -1,0 +1,40 @@
+{
+  "name": "RoastMyPitch - Twitter Auto-Post",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [{ "field": "hours", "hoursInterval": 4 }]
+        }
+      },
+      "name": "Every 4 Hours",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "position": [0, 0]
+    },
+    {
+      "parameters": {
+        "functionCode": "const tweets = [\n  '🔥 Just roasted a pitch deck that claimed to be \"the Uber of X\". Spoiler: it was not. Get YOUR pitch roasted free → roastmypitch.ai',\n  '💀 A startup just got 23/100 on their landing page. Ouch. But now they know exactly what to fix. Try it free → roastmypitch.ai',\n  '📊 We\\'ve roasted 2,847 pitches this week. The #1 issue? No clear CTA. Fix yours → roastmypitch.ai',\n  '🎤 Your pitch deck has problems you can\\'t see. Our AI finds them in 30 seconds. Free first roast → roastmypitch.ai',\n  '💡 \"But our product is different!\" No it\\'s not. Your pitch just makes it sound that way. Get roasted → roastmypitch.ai',\n  '⚠️ Top 3 things killing your pitch:\\n1. No numbers\\n2. Buzzword soup\\n3. No clear ask\\n\\nFix them → roastmypitch.ai',\n  '🚀 Just helped a founder go from 34/100 to 78/100 on their pitch. 3 iterations. That\\'s it. Start free → roastmypitch.ai',\n  '💰 Investors spend 3.5 minutes on your pitch deck. Make every second count. Get AI feedback → roastmypitch.ai'\n];\nconst tweet = tweets[Math.floor(Math.random() * tweets.length)];\nreturn [{ json: { tweet } }];"
+      },
+      "name": "Pick Random Tweet",
+      "type": "n8n-nodes-base.function",
+      "position": [200, 0]
+    },
+    {
+      "parameters": {
+        "resource": "tweet",
+        "text": "={{ $json.tweet }}"
+      },
+      "name": "Post to Twitter",
+      "type": "n8n-nodes-base.twitter",
+      "position": [400, 0],
+      "credentials": {
+        "twitterOAuth2Api": { "id": "twitter_cred", "name": "Twitter" }
+      }
+    }
+  ],
+  "connections": {
+    "Every 4 Hours": { "main": [[{ "node": "Pick Random Tweet", "type": "main", "index": 0 }]] },
+    "Pick Random Tweet": { "main": [[{ "node": "Post to Twitter", "type": "main", "index": 0 }]] }
+  },
+  "settings": { "timezone": "Asia/Kolkata" }
+}

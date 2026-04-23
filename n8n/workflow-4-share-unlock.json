@@ -1,0 +1,56 @@
+{
+  "name": "RoastMyPitch - Share-to-Unlock Credit",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "share-unlock",
+        "responseMode": "onReceived"
+      },
+      "name": "Webhook - Share Event",
+      "type": "n8n-nodes-base.webhook",
+      "position": [0, 0]
+    },
+    {
+      "parameters": {
+        "functionCode": "const { userId, platform, roastId, tweetUrl } = $json.body;\n\n// Verify the share (in production, check Twitter API for the actual tweet)\n// For hackathon, trust the client-side confirmation\n\nreturn [{\n  json: {\n    userId,\n    platform,\n    roastId,\n    tweetUrl,\n    creditsToAdd: 1,\n    message: `User ${userId} shared roast ${roastId} on ${platform}`\n  }\n}];"
+      },
+      "name": "Validate Share",
+      "type": "n8n-nodes-base.function",
+      "position": [200, 0]
+    },
+    {
+      "parameters": {
+        "url": "https://YOUR_DOMAIN.vercel.app/api/user/credits",
+        "method": "POST",
+        "body": {
+          "userId": "={{ $json.userId }}",
+          "amount": 1,
+          "reason": "share_unlock"
+        },
+        "options": {}
+      },
+      "name": "Add Credit",
+      "type": "n8n-nodes-base.httpRequest",
+      "position": [400, 0]
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $json.userId }}",
+        "text": "🎉 +1 credit added for sharing! You now have a free roast. Use it wisely → roastmypitch.ai",
+        "additionalFields": {}
+      },
+      "name": "Notify User",
+      "type": "n8n-nodes-base.telegram",
+      "position": [600, 0],
+      "credentials": {
+        "telegramApi": { "id": "telegram_cred", "name": "Telegram" }
+      }
+    }
+  ],
+  "connections": {
+    "Webhook - Share Event": { "main": [[{ "node": "Validate Share", "type": "main", "index": 0 }]] },
+    "Validate Share": { "main": [[{ "node": "Add Credit", "type": "main", "index": 0 }]] },
+    "Add Credit": { "main": [[{ "node": "Notify User", "type": "main", "index": 0 }]] }
+  }
+}
