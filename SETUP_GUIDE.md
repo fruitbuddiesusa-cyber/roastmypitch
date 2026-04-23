@@ -26,38 +26,51 @@ This will:
 
 Without this, the app gives random scores. With this, it gives real AI-powered analysis.
 
-### Option A: OpenAI (Recommended — $5 credit lasts 1000+ roasts)
+Edit `.env.local` and pick ONE provider:
 
-1. Go to [platform.openai.com/api-keys](https://platform.openai.com/api-keys)
-2. Create account (free)
-3. Add $5 credit (billing page)
-4. Click "Create new secret key"
-5. Copy the key
+### Option A: MIMO (Xiaomi) — Recommended
 
-Edit `.env.local`:
 ```
+AI_PROVIDER=mimo
+MIMO_API_KEY=your-mimo-api-key
+MIMO_API_BASE=https://api.xiaomimimo.com/v1
+MIMO_MODEL=mimo-v2-flash
+```
+
+Get key from: Xiaomi MIMO platform
+
+### Option B: Z.ai
+
+```
+AI_PROVIDER=zai
+ZAI_API_KEY=your-zai-api-key
+ZAI_API_BASE=https://api.z.ai/api/paas/v4
+ZAI_MODEL=z-ai-pro
+```
+
+Get key from: https://docs.z.ai
+
+### Option C: OpenAI ($5 credit = 16,000 roasts)
+
+```
+AI_PROVIDER=openai
 OPENAI_API_KEY=sk-xxxxxxxxxxxxxxxxxxxx
 OPENAI_MODEL=gpt-4o-mini
 ```
 
-**Why gpt-4o-mini?** It's cheap ($0.15/1M tokens), fast, and good enough for text analysis. A typical roast uses ~2000 tokens = $0.0003 per roast. $5 = ~16,000 roasts.
+Get key from: https://platform.openai.com/api-keys
 
-### Option B: Google Gemini (Free tier — 15 requests/min)
+### Option D: Google Gemini (Free tier)
 
-1. Go to [aistudio.google.com/apikey](https://aistudio.google.com/apikey)
-2. Create API key
-3. Copy it
-
-Edit `.env.local`:
 ```
-OPENAI_API_KEY=your-gemini-api-key
-OPENAI_API_BASE=https://generativelanguage.googleapis.com/v1beta/openai
-OPENAI_MODEL=gemini-2.0-flash
+AI_PROVIDER=gemini
+GEMINI_API_KEY=your-gemini-api-key
+GEMINI_MODEL=gemini-2.0-flash
 ```
 
-**Why Gemini?** Free tier is generous. 15 requests/min, 1M tokens/min. Good for hackathon.
+Get key from: https://aistudio.google.com/apikey
 
-### Option C: No AI Key (Mock mode)
+### Option E: No AI Key (Mock mode)
 
 If you skip this step, the app still works but gives random scores. Fine for demo/testing.
 

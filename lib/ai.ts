@@ -199,12 +199,61 @@ export async function generateRoast(
   categoryScores: CategoryScore[];
   roasts: RoastItem[];
 }> {
-  const apiKey = process.env.OPENAI_API_KEY;
-  const apiBase = process.env.OPENAI_API_BASE || "https://api.openai.com/v1";
-  const model = process.env.OPENAI_MODEL || "gpt-4o-mini";
+  // ---- Provider config ----
+  // Supports: MIMO (Xiaomi), Z.ai, OpenAI, Gemini, or any OpenAI-compatible API
+  //
+  // MIMO (Xiaomi):
+  //   AI_PROVIDER=mimo
+  //   MIMO_API_KEY=your-key
+  //
+  // Z.ai:
+  //   AI_PROVIDER=zai
+  //   ZAI_API_KEY=your-key
+  //
+  // OpenAI:
+  //   AI_PROVIDER=openai
+  //   OPENAI_API_KEY=sk-xxx
+  //
+  // Gemini (free):
+  //   AI_PROVIDER=gemini
+  //   GEMINI_API_KEY=your-key
+
+  const provider = process.env.AI_PROVIDER || "mimo";
+
+  let apiKey = "";
+  let apiBase = "";
+  let model = "";
+
+  switch (provider) {
+    case "mimo":
+      apiKey = process.env.MIMO_API_KEY || "";
+      apiBase = process.env.MIMO_API_BASE || "https://api.xiaomimimo.com/v1";
+      model = process.env.MIMO_MODEL || "mimo-v2-flash";
+      break;
+    case "zai":
+      apiKey = process.env.ZAI_API_KEY || "";
+      apiBase = process.env.ZAI_API_BASE || "https://api.z.ai/api/paas/v4";
+      model = process.env.ZAI_MODEL || "z-ai-pro";
+      break;
+    case "openai":
+      apiKey = process.env.OPENAI_API_KEY || "";
+      apiBase = process.env.OPENAI_API_BASE || "https://api.openai.com/v1";
+      model = process.env.OPENAI_MODEL || "gpt-4o-mini";
+      break;
+    case "gemini":
+      apiKey = process.env.GEMINI_API_KEY || "";
+      apiBase = "https://generativelanguage.googleapis.com/v1beta/openai";
+      model = process.env.GEMINI_MODEL || "gemini-2.0-flash";
+      break;
+    default:
+      // Fallback: use OPENAI_API_BASE for any custom provider
+      apiKey = process.env.OPENAI_API_KEY || "";
+      apiBase = process.env.OPENAI_API_BASE || "https://api.openai.com/v1";
+      model = process.env.OPENAI_MODEL || "gpt-4o-mini";
+  }
 
   if (!apiKey) {
-    // Fallback to mock if no API key
+    console.log(`No API key for provider "${provider}", using mock mode`);
     return generateMockRoast(category, content);
   }
 
@@ -233,8 +282,7 @@ export async function generateRoast(
 
     if (!response.ok) {
       const error = await response.text();
-      console.error("AI API error:", error);
-      // Fallback to mock on API error
+      console.error(`AI API error (${provider}):`, error);
       return generateMockRoast(category, content);
     }
 
@@ -249,7 +297,7 @@ export async function generateRoast(
       roasts: parsed.roasts,
     };
   } catch (error) {
-    console.error("AI call failed, using mock:", error);
+    console.error(`AI call failed (${provider}), using mock:`, error);
     return generateMockRoast(category, content);
   }
 }
