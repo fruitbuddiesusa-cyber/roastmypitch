@@ -2,6 +2,8 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
+import RoastCard from "@/components/RoastCard";
 
 interface RoastItem {
   severity: "critical" | "major" | "minor";
@@ -25,6 +27,7 @@ interface RoastResult {
   category: string;
   timestamp: string;
   wordCount: number;
+  percentile: number;
 }
 
 const SEVERITY_CONFIG = {
@@ -74,7 +77,6 @@ function ScoreRing({ score }: { score: number }) {
   return (
     <div className="relative inline-flex items-center justify-center">
       <svg width="180" height="180" className="-rotate-90">
-        {/* Background ring */}
         <circle
           cx="90"
           cy="90"
@@ -83,7 +85,6 @@ function ScoreRing({ score }: { score: number }) {
           strokeWidth="12"
           fill="none"
         />
-        {/* Score ring */}
         <circle
           cx="90"
           cy="90"
@@ -101,11 +102,17 @@ function ScoreRing({ score }: { score: number }) {
         />
       </svg>
       <div className="absolute flex flex-col items-center">
-        <span className="text-5xl font-black font-mono" style={{ color: getColor(score) }}>
+        <span
+          className="text-5xl font-black font-mono"
+          style={{ color: getColor(score) }}
+        >
           {score}
         </span>
         <span className="text-xs text-brand-muted mt-1">out of 100</span>
-        <span className="text-xs font-semibold mt-1" style={{ color: getColor(score) }}>
+        <span
+          className="text-xs font-semibold mt-1"
+          style={{ color: getColor(score) }}
+        >
           {getLabel(score)}
         </span>
       </div>
@@ -152,16 +159,27 @@ export default function ResultsPage() {
   const router = useRouter();
   const [result, setResult] = useState<RoastResult | null>(null);
   const [expandedRoast, setExpandedRoast] = useState<number | null>(null);
-  const [showPaywall, setShowPaywall] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [leaderboardPos, setLeaderboardPos] = useState<number | null>(null);
 
   useEffect(() => {
     const stored = sessionStorage.getItem("roastResult");
     if (stored) {
       const parsed = JSON.parse(stored);
       setResult(parsed);
-      // Show paywall after 8 seconds for free users
-      setTimeout(() => setShowPaywall(true), 8000);
+
+      // Check leaderboard position
+      fetch(`/api/leaderboard?limit=50&period=all`)
+        .then((r) => r.json())
+        .then((data) => {
+          const pos = data.pitches?.findIndex(
+            (p: any) => p.id === parsed.id
+          );
+          if (pos !== undefined && pos >= 0) {
+            setLeaderboardPos(pos + 1);
+          }
+        })
+        .catch(() => {});
     } else {
       router.push("/");
     }
@@ -175,17 +193,23 @@ export default function ResultsPage() {
     );
   }
 
-  const criticalCount = result.roasts.filter((r) => r.severity === "critical").length;
-  const majorCount = result.roasts.filter((r) => r.severity === "major").length;
+  const criticalCount = result.roasts.filter(
+    (r) => r.severity === "critical"
+  ).length;
+  const majorCount = result.roasts.filter(
+    (r) => r.severity === "major"
+  ).length;
 
   const handleShare = () => {
-    const text = `I just got my pitch roasted by AI 💀🔥\n\nScore: ${result.score}/100\n${criticalCount} critical issues found\n\nGet yours roasted free → roastmypitch.ai`;
+    const text = `I just got my pitch roasted by AI 💀🔥\n\nScore: ${result.score}/100\nBetter than ${result.percentile}% of pitches\n${criticalCount} critical issues found\n\nGet yours free → roastmypitch.ai`;
     const url = `https://twitter.com/intent/tweet?text=${encodeURIComponent(text)}`;
     window.open(url, "_blank");
   };
 
   const handleCopyLink = () => {
-    navigator.clipboard.writeText(`https://roastmypitch.ai/results?id=${result.id}`);
+    navigator.clipboard.writeText(
+      `https://roastmypitch.ai/results?id=${result.id}`
+    );
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   };
@@ -195,17 +219,25 @@ export default function ResultsPage() {
       {/* NAV */}
       <nav className="border-b border-brand-border/50 backdrop-blur-md bg-brand-black/80 sticky top-0 z-50">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between">
-          <button
-            onClick={() => router.push("/")}
+          <Link
+            href="/"
             className="flex items-center gap-2 hover:opacity-80 transition-opacity"
           >
             <span className="text-2xl">💀</span>
             <span className="font-bold text-lg tracking-tight">
               RoastMy<span className="text-brand-orange">Pitch</span>
-              <span className="text-brand-muted text-sm font-normal ml-1">.ai</span>
+              <span className="text-brand-muted text-sm font-normal ml-1">
+                .ai
+              </span>
             </span>
-          </button>
+          </Link>
           <div className="flex items-center gap-3">
+            <Link
+              href="/leaderboard"
+              className="text-xs text-brand-muted hover:text-white transition-colors bg-brand-dark px-3 py-1.5 rounded-lg border border-brand-border"
+            >
+              🏆 Leaderboard
+            </Link>
             <button
               onClick={handleCopyLink}
               className="text-xs text-brand-muted hover:text-white transition-colors bg-brand-dark px-3 py-1.5 rounded-lg border border-brand-border"
@@ -226,10 +258,33 @@ export default function ResultsPage() {
         {/* SCORE HEADER */}
         <div className="text-center mb-12">
           <p className="text-xs text-brand-muted uppercase tracking-widest mb-6">
-            Your Roast Report • {new Date(result.timestamp).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}
+            Your Roast Report •{" "}
+            {new Date(result.timestamp).toLocaleDateString("en-US", {
+              month: "short",
+              day: "numeric",
+              year: "numeric",
+            })}
           </p>
 
           <ScoreRing score={result.score} />
+
+          {/* Percentile */}
+          <div className="mt-4 mb-2">
+            <span className="text-lg font-bold text-white">
+              Better than{" "}
+              <span className="text-brand-orange">{result.percentile}%</span>{" "}
+              of pitches
+            </span>
+          </div>
+
+          {/* Leaderboard position */}
+          {leaderboardPos && (
+            <div className="mb-4">
+              <span className="bg-brand-orange/10 text-brand-orange text-xs font-bold px-3 py-1 rounded-full border border-brand-orange/30">
+                🏆 #{leaderboardPos} on the leaderboard
+              </span>
+            </div>
+          )}
 
           <p className="text-brand-muted text-sm sm:text-base max-w-lg mx-auto mt-6 leading-relaxed">
             {result.summary}
@@ -261,7 +316,7 @@ export default function ResultsPage() {
           </div>
         </div>
 
-        {/* ROASTS */}
+        {/* ROASTS — ALL visible on free tier */}
         <div className="mb-8">
           <h2 className="text-lg font-bold mb-6 flex items-center gap-2">
             <span>🔥</span> The Roasts
@@ -270,21 +325,17 @@ export default function ResultsPage() {
             {result.roasts.map((roast, i) => {
               const config = SEVERITY_CONFIG[roast.severity];
               const isExpanded = expandedRoast === i;
-              // First 2 roasts are free, rest are blurred
-              const isLocked = i >= 2 && showPaywall;
 
               return (
                 <div
                   key={i}
-                  className={`${config.bg} border ${config.border} rounded-xl overflow-hidden transition-all ${
-                    isLocked ? "relative" : ""
-                  }`}
+                  className={`${config.bg} border ${config.border} rounded-xl overflow-hidden transition-all`}
                 >
                   <button
-                    onClick={() => !isLocked && setExpandedRoast(isExpanded ? null : i)}
-                    className={`w-full p-4 sm:p-5 text-left flex items-start gap-3 ${
-                      isLocked ? "cursor-default" : "cursor-pointer hover:bg-white/[0.02]"
-                    }`}
+                    onClick={() =>
+                      setExpandedRoast(isExpanded ? null : i)
+                    }
+                    className="w-full p-4 sm:p-5 text-left flex items-start gap-3 cursor-pointer hover:bg-white/[0.02]"
                   >
                     <span className="text-lg shrink-0">{config.icon}</span>
                     <div className="flex-1 min-w-0">
@@ -294,11 +345,13 @@ export default function ResultsPage() {
                         >
                           {config.label}
                         </span>
-                        <span className={`font-semibold text-sm ${config.color}`}>
+                        <span
+                          className={`font-semibold text-sm ${config.color}`}
+                        >
                           {roast.title}
                         </span>
                       </div>
-                      {isExpanded && !isLocked && (
+                      {isExpanded && (
                         <div className="mt-3 space-y-3 text-sm">
                           <div>
                             <p className="text-brand-muted/70 text-xs uppercase tracking-wider mb-1">
@@ -316,113 +369,67 @@ export default function ResultsPage() {
                       )}
                     </div>
                     <span className="text-brand-muted/30 text-xs shrink-0">
-                      {isLocked ? "🔒" : isExpanded ? "▲" : "▼"}
+                      {isExpanded ? "▲" : "▼"}
                     </span>
                   </button>
-
-                  {/* Blur overlay for locked roasts */}
-                  {isLocked && (
-                    <div className="absolute inset-0 bg-brand-dark/60 backdrop-blur-[2px] flex items-center justify-center">
-                      <div className="text-center p-4">
-                        <p className="text-brand-muted text-sm mb-2">
-                          🔒 {result.roasts.length - 2} more roasts locked
-                        </p>
-                        <p className="text-brand-muted/50 text-xs mb-3">
-                          Unlock all roasts + fix suggestions for ₹149
-                        </p>
-                        <button
-                          onClick={() => setShowPaywall(true)}
-                          className="bg-brand-orange text-white text-sm font-semibold px-6 py-2 rounded-lg hover:bg-brand-orange/90 transition-colors"
-                        >
-                          Unlock Full Report →
-                        </button>
-                      </div>
-                    </div>
-                  )}
                 </div>
               );
             })}
           </div>
         </div>
 
-        {/* PAYWALL CTA */}
-        {showPaywall && (
-          <div className="bg-gradient-to-br from-brand-orange/10 to-brand-red/10 border border-brand-orange/30 rounded-2xl p-6 sm:p-8 mb-8 text-center">
-            <div className="text-4xl mb-4">🔓</div>
-            <h3 className="text-xl font-bold mb-2">Unlock Your Full Roast Report</h3>
-            <p className="text-brand-muted text-sm mb-6 max-w-md mx-auto">
-              Get all {result.roasts.length} roasts with detailed fixes, plus a shareable roast card
-              to show off your score (or shame your pitch into improvement).
-            </p>
-
-            <div className="flex flex-col sm:flex-row items-center justify-center gap-3 mb-6">
-              <button className="w-full sm:w-auto bg-brand-orange text-white font-bold px-8 py-3 rounded-xl hover:bg-brand-orange/90 transition-colors text-lg">
-                ₹149 — Unlock Now
-              </button>
-              <button className="w-full sm:w-auto bg-brand-dark border border-brand-border text-white font-semibold px-8 py-3 rounded-xl hover:bg-brand-card transition-colors">
-                ₹499 — 5 Roast Pack
-              </button>
-            </div>
-
-            <p className="text-xs text-brand-muted/40">
-              Razorpay • Instant access • No subscription
-            </p>
-          </div>
-        )}
-
-        {/* SHARE CARD PREVIEW */}
+        {/* SHARE CARD */}
         <div className="bg-brand-card/80 border border-brand-border rounded-2xl p-6 sm:p-8 mb-8">
           <h3 className="text-lg font-bold mb-4 flex items-center gap-2">
             <span>🎴</span> Your Roast Card
           </h3>
-          <div className="bg-brand-dark rounded-xl p-6 border border-brand-border/50 max-w-sm mx-auto">
-            <div className="flex items-center justify-between mb-4">
-              <div className="flex items-center gap-2">
-                <span className="text-xl">💀</span>
-                <span className="font-bold text-sm">
-                  RoastMy<span className="text-brand-orange">Pitch</span>.ai
-                </span>
-              </div>
-              <span
-                className={`text-2xl font-black font-mono ${
-                  result.score < 30
-                    ? "text-brand-red"
-                    : result.score < 50
-                    ? "text-brand-orange"
-                    : result.score < 70
-                    ? "text-brand-yellow"
-                    : "text-brand-green"
-                }`}
-              >
-                {result.score}
-              </span>
-            </div>
-            <div className="h-px bg-brand-border mb-4" />
-            <div className="flex gap-2 mb-4">
-              {result.roasts.slice(0, 3).map((r, i) => (
-                <span
-                  key={i}
-                  className={`text-[10px] px-2 py-0.5 rounded-full ${SEVERITY_CONFIG[r.severity].bg} ${SEVERITY_CONFIG[r.severity].color} border ${SEVERITY_CONFIG[r.severity].border}`}
-                >
-                  {r.title}
-                </span>
-              ))}
-            </div>
-            <p className="text-xs text-brand-muted">roastmypitch.ai</p>
+          <RoastCard
+            score={result.score}
+            roasts={result.roasts}
+            category={result.category}
+            isPaid={false}
+          />
+        </div>
+
+        {/* PAYWALL — for unbranded card + badge */}
+        <div className="bg-gradient-to-br from-brand-orange/10 to-brand-red/10 border border-brand-orange/30 rounded-2xl p-6 sm:p-8 mb-8 text-center">
+          <div className="text-4xl mb-4">🔓</div>
+          <h3 className="text-xl font-bold mb-2">Upgrade Your Roast Card</h3>
+          <p className="text-brand-muted text-sm mb-6 max-w-md mx-auto">
+            Get an unbranded shareable card + verified badge image for your
+            website, pitch deck, or LinkedIn.
+          </p>
+
+          <div className="flex flex-col sm:flex-row items-center justify-center gap-3 mb-6">
+            <button className="w-full sm:w-auto bg-brand-orange text-white font-bold px-8 py-3 rounded-xl hover:bg-brand-orange/90 transition-colors text-lg">
+              ₹149 — Unbranded Card
+            </button>
+            <button className="w-full sm:w-auto bg-brand-dark border border-brand-border text-white font-semibold px-8 py-3 rounded-xl hover:bg-brand-card transition-colors">
+              ₹499 — 5 Roast Pack
+            </button>
           </div>
-          <p className="text-center text-xs text-brand-muted/50 mt-4">
-            Share your score on Twitter / LinkedIn to unlock 1 free roast credit
+
+          <p className="text-xs text-brand-muted/40">
+            Razorpay • Instant access • No subscription
           </p>
         </div>
 
         {/* ANOTHER ROAST CTA */}
-        <div className="text-center pb-12">
+        <div className="text-center pb-12 space-y-4">
           <button
             onClick={() => router.push("/")}
             className="text-brand-muted hover:text-white transition-colors text-sm"
           >
             ← Roast something else
           </button>
+          <div>
+            <Link
+              href="/leaderboard"
+              className="text-brand-orange hover:underline text-sm"
+            >
+              🏆 See the leaderboard →
+            </Link>
+          </div>
         </div>
       </div>
     </main>

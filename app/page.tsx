@@ -1,36 +1,77 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
-import { useSession } from "next-auth/react";
 import Navbar from "@/components/Navbar";
+import Leaderboard from "@/components/Leaderboard";
 
 const CATEGORIES = [
-  { id: "pitch", label: "🎤 Pitch Deck", placeholder: "Paste your pitch deck text, elevator pitch, or pitch script here...\n\nExample: We are building an AI-powered tool that helps small businesses automate their accounting. Our target market is..." },
-  { id: "landing", label: "🌐 Landing Page", placeholder: "Paste your landing page copy here...\n\nInclude: headline, subheadline, features, CTA, social proof..." },
-  { id: "linkedin", label: "💼 LinkedIn Profile", placeholder: "Paste your LinkedIn headline, about section, and experience...\n\nExample: Headline: CEO @ StartupX | Building the future of..." },
-  { id: "resume", label: "📄 Resume / CV", placeholder: "Paste your resume content here...\n\nInclude: summary, experience, skills, education..." },
-  { id: "email", label: "📧 Cold Email", placeholder: "Paste your cold outreach email here...\n\nSubject: ...\nBody: ..." },
-  { id: "custom", label: "🔥 Anything Else", placeholder: "Paste any text you want roasted...\n\nBusiness plan, ad copy, tweet thread, product description, anything." },
+  {
+    id: "pitch",
+    label: "🎤 Pitch Deck",
+    placeholder:
+      "Paste your pitch deck text, elevator pitch, or pitch script here...\n\nExample: We are building an AI-powered tool that helps small businesses automate their accounting. Our target market is...",
+  },
+  {
+    id: "landing",
+    label: "🌐 Landing Page",
+    placeholder:
+      "Paste your landing page copy here...\n\nInclude: headline, subheadline, features, CTA, social proof...",
+  },
+  {
+    id: "linkedin",
+    label: "💼 LinkedIn Profile",
+    placeholder:
+      "Paste your LinkedIn headline, about section, and experience...\n\nExample: Headline: CEO @ StartupX | Building the future of...",
+  },
+  {
+    id: "resume",
+    label: "📄 Resume / CV",
+    placeholder:
+      "Paste your resume content here...\n\nInclude: summary, experience, skills, education...",
+  },
+  {
+    id: "email",
+    label: "📧 Cold Email",
+    placeholder:
+      "Paste your cold outreach email here...\n\nSubject: ...\nBody: ...",
+  },
+  {
+    id: "custom",
+    label: "🔥 Anything Else",
+    placeholder:
+      "Paste any text you want roasted...\n\nBusiness plan, ad copy, tweet thread, product description, anything.",
+  },
 ];
 
 export default function Home() {
   const router = useRouter();
-  const { data: session } = useSession();
   const [category, setCategory] = useState("pitch");
   const [content, setContent] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState("");
+  const [todayCount, setTodayCount] = useState<number | null>(null);
 
   const activeCategory = CATEGORIES.find((c) => c.id === category);
 
+  useEffect(() => {
+    fetch("/api/stats")
+      .then((r) => r.json())
+      .then((data) => setTodayCount(data.todayPitches || 0))
+      .catch(() => {});
+  }, []);
+
   const handleSubmit = async () => {
     if (!content.trim()) {
-      setError("You gotta give me something to roast! Paste your content above.");
+      setError(
+        "You gotta give me something to roast! Paste your content above."
+      );
       return;
     }
     if (content.trim().length < 50) {
-      setError("That's too short to roast properly. Give me at least 50 characters.");
+      setError(
+        "That's too short to roast properly. Give me at least 50 characters."
+      );
       return;
     }
 
@@ -46,20 +87,6 @@ export default function Home() {
 
       if (!res.ok) {
         const data = await res.json();
-        if (res.status === 402) {
-          // No credits — redirect to dashboard
-          setError("No credits remaining. Buy more or refer a friend for free credits.");
-          setTimeout(() => router.push("/dashboard?tab=credits"), 2000);
-          setIsSubmitting(false);
-          return;
-        }
-        if (res.status === 401) {
-          // Not logged in
-          setError("Please sign up to get 2 free roasts!");
-          setTimeout(() => router.push("/login"), 1500);
-          setIsSubmitting(false);
-          return;
-        }
         throw new Error(data.error || "Something went wrong");
       }
 
@@ -114,6 +141,12 @@ export default function Home() {
             <span className="flex items-center gap-1.5 bg-brand-dark/80 px-3 py-1.5 rounded-full border border-brand-border">
               📊 Score out of 100
             </span>
+            {todayCount !== null && todayCount > 0 && (
+              <span className="flex items-center gap-1.5 bg-brand-dark/80 px-3 py-1.5 rounded-full border border-brand-border">
+                <span className="w-1.5 h-1.5 rounded-full bg-brand-orange animate-pulse" />
+                Live: {todayCount} roasts today
+              </span>
+            )}
           </div>
         </div>
 
@@ -194,26 +227,31 @@ export default function Home() {
               ) : (
                 <>
                   <span>💀</span>
-                  <span>Roast My {activeCategory?.label.split(" ").slice(1).join(" ")}</span>
-                  {session ? (
-                    <span className="text-white/60 text-sm">({session.user.credits} credits)</span>
-                  ) : (
-                    <span className="text-white/60 text-sm">(Free)</span>
-                  )}
+                  <span>
+                    Roast My{" "}
+                    {activeCategory?.label.split(" ").slice(1).join(" ")}
+                  </span>
+                  <span className="text-white/60 text-sm">(Free)</span>
                 </>
               )}
             </button>
 
             <p className="text-center text-xs text-brand-muted/40 mt-3">
-              No signup required. Your content is not stored. Results are generated by AI.
+              No signup required. Your content is not stored. Results are
+              generated by AI.
             </p>
           </div>
+        </div>
+
+        {/* LEADERBOARD PREVIEW */}
+        <div className="w-full max-w-3xl mx-auto mt-12">
+          <Leaderboard />
         </div>
 
         {/* SOCIAL PROOF */}
         <div className="mt-16 text-center max-w-4xl mx-auto px-4">
           <p className="text-xs text-brand-muted/60 uppercase tracking-widest mb-8">
-            Roasted today
+            What founders say
           </p>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             {[
@@ -249,8 +287,8 @@ export default function Home() {
                       item.score < 40
                         ? "bg-brand-red/20 text-brand-red"
                         : item.score < 60
-                        ? "bg-brand-yellow/20 text-brand-yellow"
-                        : "bg-brand-green/20 text-brand-green"
+                          ? "bg-brand-yellow/20 text-brand-yellow"
+                          : "bg-brand-green/20 text-brand-green"
                     }`}
                   >
                     {item.score}/100
@@ -284,18 +322,19 @@ export default function Home() {
               <p className="text-xs text-brand-muted mb-6">1 roast</p>
               <ul className="text-sm text-left space-y-2 mb-6">
                 <li className="flex items-center gap-2">
-                  <span className="text-brand-green">✓</span> Full score out of 100
+                  <span className="text-brand-green">✓</span> Full score out of
+                  100
                 </li>
                 <li className="flex items-center gap-2">
-                  <span className="text-brand-green">✓</span> Top 3 issues
+                  <span className="text-brand-green">✓</span> All roasts
+                  visible
                 </li>
                 <li className="flex items-center gap-2">
-                  <span className="text-brand-muted/40">✗</span>{" "}
-                  <span className="text-brand-muted/40">Full roast report</span>
+                  <span className="text-brand-green">✓</span> Percentile rank
                 </li>
                 <li className="flex items-center gap-2">
-                  <span className="text-brand-muted/40">✗</span>{" "}
-                  <span className="text-brand-muted/40">Shareable card</span>
+                  <span className="text-brand-green">✓</span> Branded share
+                  card
                 </li>
               </ul>
               <button className="w-full py-2.5 border border-brand-border rounded-lg text-sm hover:bg-brand-card transition-colors">
@@ -309,22 +348,23 @@ export default function Home() {
                 POPULAR
               </div>
               <p className="text-brand-muted text-sm mb-1">Single Roast</p>
-              <p className="text-3xl font-black mb-1">
-                ₹149
-              </p>
+              <p className="text-3xl font-black mb-1">₹149</p>
               <p className="text-xs text-brand-muted mb-6">one-time</p>
               <ul className="text-sm text-left space-y-2 mb-6">
                 <li className="flex items-center gap-2">
-                  <span className="text-brand-green">✓</span> Full score + breakdown
+                  <span className="text-brand-green">✓</span> Everything free
                 </li>
                 <li className="flex items-center gap-2">
-                  <span className="text-brand-green">✓</span> Complete roast report
+                  <span className="text-brand-green">✓</span> Unbranded share
+                  card
                 </li>
                 <li className="flex items-center gap-2">
-                  <span className="text-brand-green">✓</span> Fix suggestions
+                  <span className="text-brand-green">✓</span> Verified badge
+                  image
                 </li>
                 <li className="flex items-center gap-2">
-                  <span className="text-brand-green">✓</span> Shareable roast card
+                  <span className="text-brand-green">✓</span> Priority
+                  processing
                 </li>
               </ul>
               <button className="w-full py-2.5 bg-brand-orange text-white rounded-lg text-sm font-semibold hover:bg-brand-orange/90 transition-colors">
@@ -339,16 +379,19 @@ export default function Home() {
               <p className="text-xs text-brand-muted mb-6">₹100/roast</p>
               <ul className="text-sm text-left space-y-2 mb-6">
                 <li className="flex items-center gap-2">
-                  <span className="text-brand-green">✓</span> Everything in Single
+                  <span className="text-brand-green">✓</span> Everything in
+                  Single
                 </li>
                 <li className="flex items-center gap-2">
-                  <span className="text-brand-green">✓</span> 5 roasts, any category
+                  <span className="text-brand-green">✓</span> 5 roasts, any
+                  category
                 </li>
                 <li className="flex items-center gap-2">
                   <span className="text-brand-green">✓</span> Compare scores
                 </li>
                 <li className="flex items-center gap-2">
-                  <span className="text-brand-green">✓</span> Priority processing
+                  <span className="text-brand-green">✓</span> Priority
+                  processing
                 </li>
               </ul>
               <button className="w-full py-2.5 border border-brand-border rounded-lg text-sm hover:bg-brand-card transition-colors">
@@ -368,9 +411,12 @@ export default function Home() {
             <span className="text-brand-muted/30">•</span>
             <span>Built in a hackathon</span>
           </div>
-          <p className="text-xs text-brand-muted/40">
-            AI-powered feedback. Not financial advice. Your data is not stored.
-          </p>
+          <div className="flex items-center gap-4 text-xs text-brand-muted/40">
+            <a href="/leaderboard" className="hover:text-white transition-colors">
+              Leaderboard
+            </a>
+            <span>AI-powered feedback. Not financial advice.</span>
+          </div>
         </div>
       </footer>
     </main>

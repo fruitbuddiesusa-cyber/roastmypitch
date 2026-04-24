@@ -4,22 +4,20 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { verifyPaymentSignature } from "@/lib/razorpay";
-import { updatePayment, addCredits, getPaymentByOrderId } from "@/lib/db";
-import { PLANS } from "@/lib/types";
+import { updatePayment } from "@/lib/db";
 
 export async function POST(req: NextRequest) {
   try {
-    const { razorpay_order_id, razorpay_payment_id, razorpay_signature } =
-      await req.json();
+    const body = await req.json();
+    const { razorpay_order_id, razorpay_payment_id, razorpay_signature } = body;
 
     if (!razorpay_order_id || !razorpay_payment_id || !razorpay_signature) {
       return NextResponse.json(
-        { error: "Missing payment verification data" },
+        { error: "Missing payment details" },
         { status: 400 }
       );
     }
 
-    // Verify signature
     const isValid = verifyPaymentSignature(
       razorpay_order_id,
       razorpay_payment_id,
@@ -33,34 +31,23 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // Get payment record
-    const payment = getPaymentByOrderId(razorpay_order_id);
-    if (!payment) {
+    const updated = await updatePayment(razorpay_order_id, {
+      status: "paid",
+      razorpay_payment_id,
+    } as any);
+
+    if (!updated) {
       return NextResponse.json(
-        { error: "Payment record not found" },
+        { error: "Payment not found" },
         { status: 404 }
       );
     }
 
-    // Update payment status
-    updatePayment(razorpay_order_id, {
-      razorpayPaymentId: razorpay_payment_id,
-      status: "paid",
-    });
-
-    // Add credits to user
-    const planConfig = PLANS[payment.plan];
-    addCredits(payment.userId, planConfig.credits);
-
-    return NextResponse.json({
-      success: true,
-      creditsAdded: planConfig.credits,
-      plan: planConfig.name,
-    });
+    return NextResponse.json({ success: true, payment: updated });
   } catch (error: any) {
     console.error("Payment verify error:", error);
     return NextResponse.json(
-      { error: error.message || "Payment verification failed" },
+      { error: error.message || "Failed to verify payment" },
       { status: 500 }
     );
   }

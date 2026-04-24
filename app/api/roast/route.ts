@@ -1,37 +1,15 @@
 // ============================================
-// POST /api/roast — Generate a roast (auth-aware, credit-based, AI-powered)
+// POST /api/roast — Generate a roast (anonymous, AI-powered, Supabase)
 // ============================================
 
 import { NextRequest, NextResponse } from "next/server";
-import { auth } from "@/lib/auth";
-import { deductCredit, saveRoast, getUserById } from "@/lib/db";
 import { generateRoast } from "@/lib/ai";
-import { Roast } from "@/lib/types";
-import { randomUUID } from "crypto";
+import { getAnonymousId, setAnonymousIdCookie, hashIp } from "@/lib/anonymous";
+import { savePitch, getPercentile } from "@/lib/db";
+import crypto from "crypto";
 
 export async function POST(req: NextRequest) {
   try {
-    const session = await auth();
-    const isAnonymous = !session?.user;
-    let userId: string | null = null;
-
-    // Check credits for logged-in users
-    if (!isAnonymous) {
-      userId = session.user.id;
-      const user = getUserById(userId);
-      if (!user || user.credits <= 0) {
-        return NextResponse.json(
-          {
-            error: "No credits remaining",
-            needsCredits: true,
-            message: "You've used all your roasts. Buy more or refer a friend.",
-          },
-          { status: 402 }
-        );
-      }
-      deductCredit(userId);
-    }
-
     const body = await req.json();
     const { category, content } = body;
 
@@ -57,34 +35,62 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    // Get or create anonymous ID
+    const anonymousId = getAnonymousId();
+    const ip = req.headers.get("x-forwarded-for")?.split(",")[0] || "unknown";
+    const ipHash = hashIp(ip);
+
     // Generate roast with AI (falls back to mock if no API key)
     const result = await generateRoast(category, content);
 
-    const roastId = randomUUID().slice(0, 12);
-    const roast: Roast = {
-      id: roastId,
-      userId: userId || "anonymous",
+    const pitchId = crypto.randomUUID();
+    const wordCount = content.split(/\s+/).length;
+    const contentPreview = content.slice(0, 150);
+
+    // Save to Supabase
+    const pitch = await savePitch({
+      id: pitchId,
+      score: result.score,
       category,
+      content_preview: contentPreview,
+      summary: result.summary,
+      category_scores: result.categoryScores,
+      roasts: result.roasts,
+      word_count: wordCount,
+      anonymous_id: anonymousId,
+      is_public: true,
+      ip_hash: ipHash,
+    });
+
+    // Calculate percentile
+    const percentile = await getPercentile(result.score);
+
+    // Build response
+    const response = NextResponse.json({
+      id: pitchId,
       score: result.score,
       summary: result.summary,
       categoryScores: result.categoryScores,
       roasts: result.roasts,
-      wordCount: content.split(/\s+/).length,
-      createdAt: new Date().toISOString(),
-      isPaid: !isAnonymous,
-      sharedOnTwitter: false,
-    };
+      percentile,
+      wordCount,
+      category,
+      timestamp: pitch.created_at || new Date().toISOString(),
+    });
 
-    // Save to database
-    if (userId) {
-      saveRoast(roast);
+    // Set cookie if new anonymous ID
+    const existingCookie = req.cookies.get("rmp_id")?.value;
+    if (!existingCookie) {
+      response.cookies.set("rmp_id", anonymousId, {
+        httpOnly: true,
+        secure: process.env.NODE_ENV === "production",
+        sameSite: "lax",
+        maxAge: 60 * 60 * 24 * 365,
+        path: "/",
+      });
     }
 
-    return NextResponse.json({
-      ...roast,
-      isAnonymous,
-      creditsRemaining: isAnonymous ? 0 : (getUserById(userId!)?.credits ?? 0),
-    });
+    return response;
   } catch (error: any) {
     console.error("Roast error:", error);
     return NextResponse.json(

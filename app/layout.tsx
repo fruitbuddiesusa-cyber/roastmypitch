@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
 import "./globals.css";
-import SessionProvider from "@/components/SessionProvider";
 
 export const metadata: Metadata = {
   title: "RoastMyPitch.ai — Brutally Honest AI Feedback",
@@ -35,10 +34,8 @@ export default function RootLayout({
   return (
     <html lang="en">
       <body className="min-h-screen">
-        <SessionProvider>
-          <div className="gradient-mesh" />
-          <div className="relative z-10">{children}</div>
-        </SessionProvider>
+        <div className="gradient-mesh" />
+        <div className="relative z-10">{children}</div>
       </body>
     </html>
   );

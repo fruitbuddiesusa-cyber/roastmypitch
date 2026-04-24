@@ -1,32 +1,20 @@
 // ============================================
-// TYPES — Single source of truth
+// TYPES — Single source of truth for RoastMyPitch
 // ============================================
 
-export interface User {
+export interface Pitch {
   id: string;
-  email: string;
-  name: string;
-  passwordHash: string;
-  credits: number;
-  totalRoasts: number;
-  createdAt: string;
-  referralCode: string;
-  referredBy: string | null;
-  isPro: boolean;
-}
-
-export interface Roast {
-  id: string;
-  userId: string;
-  category: string;
   score: number;
+  category: string;
+  content_preview: string;
   summary: string;
-  categoryScores: CategoryScore[];
+  category_scores: CategoryScore[];
   roasts: RoastItem[];
-  wordCount: number;
-  createdAt: string;
-  isPaid: boolean;
-  sharedOnTwitter: boolean;
+  word_count: number;
+  anonymous_id: string;
+  is_public: boolean;
+  created_at: string;
+  ip_hash: string | null;
 }
 
 export interface CategoryScore {
@@ -44,28 +32,38 @@ export interface RoastItem {
 
 export interface Payment {
   id: string;
-  userId: string;
-  razorpayOrderId: string;
-  razorpayPaymentId: string | null;
+  anonymous_id: string;
   amount: number;
   currency: string;
-  status: "created" | "paid" | "failed";
-  plan: "single" | "pack5" | "monthly";
-  createdAt: string;
-}
-
-export interface Referral {
-  id: string;
-  referrerId: string;
-  referredId: string;
-  creditsAwarded: number;
-  createdAt: string;
+  plan: string;
+  status: string;
+  razorpay_order_id: string;
+  razorpay_payment_id: string | null;
+  created_at: string;
 }
 
 export type PlanType = "single" | "pack5" | "monthly";
 
-export const PLANS: Record<PlanType, { name: string; price: number; credits: number; description: string }> = {
-  single: { name: "Single Roast", price: 14900, credits: 1, description: "1 full roast report" },
-  pack5:  { name: "5-Roast Pack", price: 49900, credits: 5, description: "5 roasts, any category" },
-  monthly: { name: "Unlimited Monthly", price: 99900, credits: 999, description: "Unlimited for 30 days" },
+export const PLANS: Record<
+  PlanType,
+  { name: string; price: number; credits: number; description: string }
+> = {
+  single: {
+    name: "Single Roast",
+    price: 14900,
+    credits: 1,
+    description: "1 full roast report",
+  },
+  pack5: {
+    name: "5-Roast Pack",
+    price: 49900,
+    credits: 5,
+    description: "5 roasts, any category",
+  },
+  monthly: {
+    name: "Unlimited Monthly",
+    price: 99900,
+    credits: 999,
+    description: "Unlimited for 30 days",
+  },
 };
