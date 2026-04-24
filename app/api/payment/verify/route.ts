@@ -4,7 +4,7 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { verifyPaymentSignature } from "@/lib/razorpay";
-import { updatePayment } from "@/lib/db";
+import { updatePayment, grantCreditsForPayment, getPaymentByOrderId } from "@/lib/db";
 
 export async function POST(req: NextRequest) {
   try {
@@ -31,9 +31,10 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    // Update payment status
     const updated = await updatePayment(razorpay_order_id, {
       status: "paid",
-      razorpay_payment_id,
+      provider_payment_id: razorpay_payment_id,
     } as any);
 
     if (!updated) {
@@ -42,6 +43,9 @@ export async function POST(req: NextRequest) {
         { status: 404 }
       );
     }
+
+    // Grant credits to user
+    await grantCreditsForPayment(updated);
 
     return NextResponse.json({ success: true, payment: updated });
   } catch (error: any) {

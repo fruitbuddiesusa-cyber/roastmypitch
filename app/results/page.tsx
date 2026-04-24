@@ -27,7 +27,8 @@ interface RoastResult {
   category: string;
   timestamp: string;
   wordCount: number;
-  percentile: number;
+  percentile?: number;
+  creditsRemaining?: number | null;
 }
 
 const SEVERITY_CONFIG = {
@@ -201,7 +202,10 @@ export default function ResultsPage() {
   ).length;
 
   const handleShare = () => {
-    const text = `I just got my pitch roasted by AI 💀🔥\n\nScore: ${result.score}/100\nBetter than ${result.percentile}% of pitches\n${criticalCount} critical issues found\n\nGet yours free → roastmypitch.ai`;
+    const percentileText = result.percentile
+      ? `\nBetter than ${result.percentile}% of pitches`
+      : "";
+    const text = `I just got my pitch roasted by AI 💀🔥\n\nScore: ${result.score}/100${percentileText}\n${criticalCount} critical issues found\n\nGet yours free → roastmypitch.ai`;
     const url = `https://twitter.com/intent/tweet?text=${encodeURIComponent(text)}`;
     window.open(url, "_blank");
   };
@@ -269,13 +273,25 @@ export default function ResultsPage() {
           <ScoreRing score={result.score} />
 
           {/* Percentile */}
-          <div className="mt-4 mb-2">
-            <span className="text-lg font-bold text-white">
-              Better than{" "}
-              <span className="text-brand-orange">{result.percentile}%</span>{" "}
-              of pitches
-            </span>
-          </div>
+          {result.percentile !== undefined && (
+            <div className="mt-4 mb-2">
+              <span className="text-lg font-bold text-white">
+                Better than{" "}
+                <span className="text-brand-orange">{result.percentile}%</span>{" "}
+                of pitches
+              </span>
+            </div>
+          )}
+
+          {/* Credits remaining */}
+          {result.creditsRemaining !== null &&
+            result.creditsRemaining !== undefined && (
+              <div className="mb-2">
+                <span className="text-xs text-brand-muted font-mono">
+                  {result.creditsRemaining} credits remaining
+                </span>
+              </div>
+            )}
 
           {/* Leaderboard position */}
           {leaderboardPos && (

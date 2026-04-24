@@ -51,14 +51,34 @@ export default function Home() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState("");
   const [todayCount, setTodayCount] = useState<number | null>(null);
+  const [credits, setCredits] = useState<number | null>(null);
+  const [isLoggedIn, setIsLoggedIn] = useState(false);
+  const [needsPayment, setNeedsPayment] = useState(false);
 
   const activeCategory = CATEGORIES.find((c) => c.id === category);
 
   useEffect(() => {
+    // Fetch stats
     fetch("/api/stats")
       .then((r) => r.json())
       .then((data) => setTodayCount(data.todayPitches || 0))
       .catch(() => {});
+
+    // Check auth state
+    const token = localStorage.getItem("sb_access_token");
+    if (token) {
+      fetch("/api/auth/me", {
+        headers: { Authorization: `Bearer ${token}` },
+      })
+        .then((r) => r.json())
+        .then((data) => {
+          if (data.profile) {
+            setCredits(data.profile.credits);
+            setIsLoggedIn(true);
+          }
+        })
+        .catch(() => {});
+    }
   }, []);
 
   const handleSubmit = async () => {
@@ -79,20 +99,37 @@ export default function Home() {
     setIsSubmitting(true);
 
     try {
+      const token = localStorage.getItem("sb_access_token");
+      const headers: Record<string, string> = {
+        "Content-Type": "application/json",
+      };
+      if (token) headers["Authorization"] = `Bearer ${token}`;
+
       const res = await fetch("/api/roast", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers,
         body: JSON.stringify({ category, content: content.trim() }),
       });
 
       if (!res.ok) {
         const data = await res.json();
+        if (res.status === 402) {
+          setNeedsPayment(true);
+          setError("No credits remaining. Buy more to continue roasting.");
+          setIsSubmitting(false);
+          return;
+        }
         throw new Error(data.error || "Something went wrong");
       }
 
       const data = await res.json();
 
-      // Store result in sessionStorage and navigate
+      // Update credits
+      if (data.creditsRemaining !== null) {
+        setCredits(data.creditsRemaining);
+      }
+
+      // Store result and navigate
       sessionStorage.setItem("roastResult", JSON.stringify(data));
       router.push("/results");
     } catch (err: any) {
@@ -101,14 +138,102 @@ export default function Home() {
     }
   };
 
+  const handleRazorpayPayment = async (plan: string) => {
+    try {
+      const token = localStorage.getItem("sb_access_token");
+      const headers: Record<string, string> = {
+        "Content-Type": "application/json",
+      };
+      if (token) headers["Authorization"] = `Bearer ${token}`;
+
+      const res = await fetch("/api/payment/create", {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ plan }),
+      });
+
+      if (!res.ok) throw new Error("Failed to create order");
+
+      const data = await res.json();
+
+      // Open Razorpay checkout
+      const options = {
+        key: data.keyId,
+        amount: data.amount,
+        currency: data.currency,
+        name: "RoastMyPitch.ai",
+        description: data.plan.name,
+        order_id: data.orderId,
+        handler: async (response: any) => {
+          // Verify payment
+          const verifyRes = await fetch("/api/payment/verify", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(response),
+          });
+
+          if (verifyRes.ok) {
+            setNeedsPayment(false);
+            // Refresh credits
+            const meRes = await fetch("/api/auth/me", {
+              headers: { Authorization: `Bearer ${token}` },
+            });
+            const meData = await meRes.json();
+            if (meData.profile) setCredits(meData.profile.credits);
+            alert("Payment successful! Credits added.");
+          }
+        },
+        prefill: {
+          email: "",
+        },
+        theme: {
+          color: "#ff6b35",
+        },
+      };
+
+      const razorpay = new (window as any).Razorpay(options);
+      razorpay.open();
+    } catch (err: any) {
+      setError(err.message || "Payment failed");
+    }
+  };
+
+  const handleLemonSqueezyPayment = async (plan: string) => {
+    try {
+      const token = localStorage.getItem("sb_access_token");
+      const headers: Record<string, string> = {
+        "Content-Type": "application/json",
+      };
+      if (token) headers["Authorization"] = `Bearer ${token}`;
+
+      const res = await fetch("/api/payment/lemonsqueezy/checkout", {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ plan }),
+      });
+
+      if (!res.ok) {
+        const data = await res.json();
+        throw new Error(data.error || "Failed to create checkout");
+      }
+
+      const data = await res.json();
+      window.open(data.checkoutUrl, "_blank");
+    } catch (err: any) {
+      setError(err.message || "Payment failed");
+    }
+  };
+
   return (
     <main className="min-h-screen flex flex-col">
       <Navbar />
 
+      {/* Load Razorpay script */}
+      <script src="https://checkout.razorpay.com/v1/checkout.js" async />
+
       {/* HERO */}
       <section className="flex-1 flex flex-col items-center justify-center px-4 pt-12 pb-8">
         <div className="text-center mb-10 max-w-3xl mx-auto">
-          {/* Floating skull */}
           <div className="text-7xl sm:text-8xl mb-6 animate-float fire-text select-none">
             💀🔥
           </div>
@@ -133,7 +258,7 @@ export default function Home() {
           <div className="flex flex-wrap items-center justify-center gap-3 mt-6 text-xs text-brand-muted">
             <span className="flex items-center gap-1.5 bg-brand-dark/80 px-3 py-1.5 rounded-full border border-brand-border">
               <span className="w-1.5 h-1.5 rounded-full bg-brand-green animate-pulse" />
-              Free first roast
+              {isLoggedIn ? `${credits ?? 0} credits left` : "Free first roast"}
             </span>
             <span className="flex items-center gap-1.5 bg-brand-dark/80 px-3 py-1.5 rounded-full border border-brand-border">
               ⚡ Results in 30 seconds
@@ -195,6 +320,29 @@ export default function Home() {
               </div>
             )}
 
+            {/* No credits — show payment options */}
+            {needsPayment && !error && (
+              <div className="mb-4 p-4 bg-brand-orange/10 border border-brand-orange/30 rounded-xl">
+                <p className="text-sm font-semibold text-brand-orange mb-3">
+                  🔓 No credits remaining
+                </p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <button
+                    onClick={() => handleRazorpayPayment("single")}
+                    className="py-2 px-4 bg-brand-dark border border-brand-border rounded-lg text-sm hover:bg-brand-card transition-colors"
+                  >
+                    💳 ₹149 — Razorpay (India)
+                  </button>
+                  <button
+                    onClick={() => handleLemonSqueezyPayment("single")}
+                    className="py-2 px-4 bg-brand-dark border border-brand-border rounded-lg text-sm hover:bg-brand-card transition-colors"
+                  >
+                    🌍 $4.99 — Card/Intl
+                  </button>
+                </div>
+              </div>
+            )}
+
             {/* Submit Button */}
             <button
               onClick={handleSubmit}
@@ -231,14 +379,21 @@ export default function Home() {
                     Roast My{" "}
                     {activeCategory?.label.split(" ").slice(1).join(" ")}
                   </span>
-                  <span className="text-white/60 text-sm">(Free)</span>
+                  {isLoggedIn ? (
+                    <span className="text-white/60 text-sm">
+                      ({credits} credits)
+                    </span>
+                  ) : (
+                    <span className="text-white/60 text-sm">(Free)</span>
+                  )}
                 </>
               )}
             </button>
 
             <p className="text-center text-xs text-brand-muted/40 mt-3">
-              No signup required. Your content is not stored. Results are
-              generated by AI.
+              {isLoggedIn
+                ? "1 credit per roast. Buy more in pricing section below."
+                : "No signup required for free roast. Sign up for 2 free roasts."}
             </p>
           </div>
         </div>
@@ -310,8 +465,11 @@ export default function Home() {
           <h2 className="text-2xl sm:text-3xl font-bold mb-3">
             Simple, Honest Pricing
           </h2>
-          <p className="text-brand-muted mb-10">
+          <p className="text-brand-muted mb-2">
             First roast is free. No tricks. No credit card.
+          </p>
+          <p className="text-xs text-brand-muted/60 mb-10">
+            Pay with Razorpay (India) or Card (International)
           </p>
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
@@ -349,7 +507,9 @@ export default function Home() {
               </div>
               <p className="text-brand-muted text-sm mb-1">Single Roast</p>
               <p className="text-3xl font-black mb-1">₹149</p>
-              <p className="text-xs text-brand-muted mb-6">one-time</p>
+              <p className="text-xs text-brand-muted mb-6">
+                $4.99 USD • one-time
+              </p>
               <ul className="text-sm text-left space-y-2 mb-6">
                 <li className="flex items-center gap-2">
                   <span className="text-brand-green">✓</span> Everything free
@@ -367,16 +527,37 @@ export default function Home() {
                   processing
                 </li>
               </ul>
-              <button className="w-full py-2.5 bg-brand-orange text-white rounded-lg text-sm font-semibold hover:bg-brand-orange/90 transition-colors">
-                Get Roasted →
-              </button>
+              <div className="space-y-2">
+                <button
+                  onClick={() =>
+                    isLoggedIn
+                      ? handleRazorpayPayment("single")
+                      : router.push("/login?tab=signup")
+                  }
+                  className="w-full py-2.5 bg-brand-orange text-white rounded-lg text-sm font-semibold hover:bg-brand-orange/90 transition-colors"
+                >
+                  ₹149 — Razorpay 🇮🇳
+                </button>
+                <button
+                  onClick={() =>
+                    isLoggedIn
+                      ? handleLemonSqueezyPayment("single")
+                      : router.push("/login?tab=signup")
+                  }
+                  className="w-full py-2.5 bg-brand-dark border border-brand-border text-white rounded-lg text-sm hover:bg-brand-card transition-colors"
+                >
+                  $4.99 — Card 🌍
+                </button>
+              </div>
             </div>
 
             {/* Pack */}
             <div className="bg-brand-dark/50 border border-brand-border rounded-2xl p-6">
               <p className="text-brand-muted text-sm mb-1">5-Roast Pack</p>
               <p className="text-3xl font-black mb-1">₹499</p>
-              <p className="text-xs text-brand-muted mb-6">₹100/roast</p>
+              <p className="text-xs text-brand-muted mb-6">
+                $14.99 USD • ₹100/roast
+              </p>
               <ul className="text-sm text-left space-y-2 mb-6">
                 <li className="flex items-center gap-2">
                   <span className="text-brand-green">✓</span> Everything in
@@ -394,9 +575,28 @@ export default function Home() {
                   processing
                 </li>
               </ul>
-              <button className="w-full py-2.5 border border-brand-border rounded-lg text-sm hover:bg-brand-card transition-colors">
-                Get 5-Pack →
-              </button>
+              <div className="space-y-2">
+                <button
+                  onClick={() =>
+                    isLoggedIn
+                      ? handleRazorpayPayment("pack5")
+                      : router.push("/login?tab=signup")
+                  }
+                  className="w-full py-2.5 border border-brand-border rounded-lg text-sm hover:bg-brand-card transition-colors"
+                >
+                  ₹499 — Razorpay 🇮🇳
+                </button>
+                <button
+                  onClick={() =>
+                    isLoggedIn
+                      ? handleLemonSqueezyPayment("pack5")
+                      : router.push("/login?tab=signup")
+                  }
+                  className="w-full py-2.5 bg-brand-dark border border-brand-border text-white rounded-lg text-sm hover:bg-brand-card transition-colors"
+                >
+                  $14.99 — Card 🌍
+                </button>
+              </div>
             </div>
           </div>
         </div>
@@ -412,7 +612,10 @@ export default function Home() {
             <span>Built in a hackathon</span>
           </div>
           <div className="flex items-center gap-4 text-xs text-brand-muted/40">
-            <a href="/leaderboard" className="hover:text-white transition-colors">
+            <a
+              href="/leaderboard"
+              className="hover:text-white transition-colors"
+            >
               Leaderboard
             </a>
             <span>AI-powered feedback. Not financial advice.</span>

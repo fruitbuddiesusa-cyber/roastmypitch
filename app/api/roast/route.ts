@@ -1,17 +1,18 @@
 // ============================================
-// POST /api/roast — Generate a roast (anonymous, AI-powered, Supabase)
+// POST /api/roast — Generate a roast (auth-aware, credit-based, AI-powered)
 // ============================================
 
 import { NextRequest, NextResponse } from "next/server";
 import { generateRoast } from "@/lib/ai";
-import { getAnonymousId, setAnonymousIdCookie, hashIp } from "@/lib/anonymous";
-import { savePitch, getPercentile } from "@/lib/db";
+import { getAuthUser } from "@/lib/auth";
+import { getAnonymousId, hashIp } from "@/lib/anonymous";
+import { savePitch, getProfile, deductCredit } from "@/lib/db";
 import crypto from "crypto";
 
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
-    const { category, content } = body;
+    const { category, content, clientAnonymousId } = body;
 
     // Validation
     if (!category || !content) {
@@ -35,12 +36,48 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // Get or create anonymous ID
-    const anonymousId = getAnonymousId();
+    // Check if user is authenticated
+    const user = await getAuthUser(req);
+    let userId: string | null = null;
+    let creditsRemaining: number | null = null;
+
+    if (user) {
+      // Authenticated user — check credits
+      const profile = await getProfile(user.id);
+      if (!profile) {
+        return NextResponse.json(
+          { error: "Profile not found. Please sign up first." },
+          { status: 400 }
+        );
+      }
+
+      if (profile.credits <= 0) {
+        return NextResponse.json(
+          {
+            error: "No credits remaining",
+            needsCredits: true,
+            message:
+              "You've used all your roasts. Buy more to continue.",
+          },
+          { status: 402 }
+        );
+      }
+
+      // Deduct credit
+      await deductCredit(user.id);
+      userId = user.id;
+
+      const updatedProfile = await getProfile(user.id);
+      creditsRemaining = updatedProfile?.credits ?? 0;
+    }
+
+    // Get anonymous ID — prefer cookie, fallback to client-provided
+    const cookieAnonId = getAnonymousId();
+    const anonymousId = cookieAnonId || clientAnonymousId || crypto.randomUUID();
     const ip = req.headers.get("x-forwarded-for")?.split(",")[0] || "unknown";
     const ipHash = hashIp(ip);
 
-    // Generate roast with AI (falls back to mock if no API key)
+    // Generate roast with AI
     const result = await generateRoast(category, content);
 
     const pitchId = crypto.randomUUID();
@@ -57,25 +94,24 @@ export async function POST(req: NextRequest) {
       category_scores: result.categoryScores,
       roasts: result.roasts,
       word_count: wordCount,
+      user_id: userId,
       anonymous_id: anonymousId,
       is_public: true,
       ip_hash: ipHash,
     });
 
-    // Calculate percentile
-    const percentile = await getPercentile(result.score);
-
-    // Build response
+    // Build response — include anonymousId so client can sync
     const response = NextResponse.json({
       id: pitchId,
       score: result.score,
       summary: result.summary,
       categoryScores: result.categoryScores,
       roasts: result.roasts,
-      percentile,
       wordCount,
       category,
       timestamp: pitch.created_at || new Date().toISOString(),
+      creditsRemaining,
+      anonymousId, // Return so client can sync to localStorage
     });
 
     // Set cookie if new anonymous ID
